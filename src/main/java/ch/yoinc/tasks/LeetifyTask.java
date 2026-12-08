@@ -9,6 +9,8 @@ import ch.yoinc.services.DataService;
 import ch.yoinc.services.DiscordService;
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.entities.MessageEmbed;
+import net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -88,10 +90,36 @@ public class LeetifyTask implements ScheduledTask {
                             .addField("CT Rating", discordService.formatRating(firstStats.ct_leetify_rating), true)
                             .addField("T Rating", discordService.formatRating(firstStats.t_leetify_rating), true);
                 }
-                Objects.requireNonNull(jda.getTextChannelById(properties.getProperty("discord.channelID"))).sendMessageEmbeds(matchEmbed.build()).queue();
+                sendMatchEmbed(jda, properties, matchEmbed.build());
             }
         } catch (InterruptedException | IOException | CarthageException ex) {
             log.error(ex.getMessage(), ex);
+        }
+    }
+
+    void sendMatchEmbed(JDA jda, Properties properties, MessageEmbed embed) {
+        String threadID = properties.getProperty("discord.leetifyThreadID");
+        ThreadChannel thread = null;
+        if (threadID != null && !threadID.isBlank() && !threadID.trim().equals("0")) {
+            thread = jda.getThreadChannelById(threadID.trim());
+            if (thread == null) {
+                log.warn("Leetify thread {} not found, falling back to the home channel", threadID);
+            }
+        }
+
+        if (thread == null) {
+            Objects.requireNonNull(jda.getTextChannelById(properties.getProperty("discord.channelID")))
+                    .sendMessageEmbeds(embed).queue();
+            return;
+        }
+
+        ThreadChannel target = thread;
+        if (target.isArchived()) {
+            target.getManager().setArchived(false).queue(
+                    unused -> target.sendMessageEmbeds(embed).queue(),
+                    error -> log.error("Could not unarchive Leetify thread {}: {}", target.getId(), error.getMessage()));
+        } else {
+            target.sendMessageEmbeds(embed).queue();
         }
     }
 
