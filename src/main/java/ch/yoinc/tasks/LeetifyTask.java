@@ -14,6 +14,9 @@ import org.slf4j.LoggerFactory;
 
 import java.awt.*;
 import java.io.IOException;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.List;
 
@@ -50,68 +53,94 @@ public class LeetifyTask implements ScheduledTask {
 
             for (String matchID : newlyPlayedMatches.keySet()) {
                 List<LeetifyMatchResponse> matches = newlyPlayedMatches.get(matchID);
-                EmbedBuilder matchEmbed = new EmbedBuilder();
                 LeetifyMatchResponse match = matches.getFirst();
-                boolean hasWon = match.stats.getFirst().rounds_won >= match.stats.getFirst().rounds_lost; //tie is a victory, change my mind
+                MatchMode mode = modeFor(match.data_source);
+                if (mode == null) {
+                    log.debug("Skipping match {} with unsupported data source {}", matchID, match.data_source);
+                    continue;
+                }
+
+                LeetifyPlayerStatsResponse firstStats = match.stats.getFirst();
+                boolean hasWon = firstStats.rounds_won >= firstStats.rounds_lost; //tie is a victory, change my mind
+                String result = hasWon ? "**won**." : "**lost**.";
+                String footer = "Finished at " + formatFinishedAt(match.finished_at);
+
+                EmbedBuilder matchEmbed;
                 if (matches.size() > 1) {
-                    List<String> playerNames = new ArrayList<>();
+                    List<LeetifyPlayerStatsResponse> statsList = new ArrayList<>();
                     for (LeetifyMatchResponse playerMatch : matches) {
-                        playerNames.add(playerMatch.stats.getFirst().name);
+                        statsList.add(playerMatch.stats.getFirst());
                     }
-                    String players = String.join(", ", playerNames);
+                    String players = String.join(", ", statsList.stream().map(s -> s.name).toList());
 
-                    matchEmbed = switch (match.data_source) {
-                        case "faceit" -> returnFilledEmbed("New Faceit Match",
-                                Color.ORANGE, players + " played a Faceit match together and " + ((hasWon) ? "**won**." : "**lost**."),
-                                match.map_name, matchID, "Finished at " + match.finished_at);
-                        case "matchmaking_wingman" -> returnFilledEmbed("New Wingman Match",
-                                Color.GREEN, players + " played a Wingman match together and " + ((hasWon) ? "**won**." : "**lost**."),
-                                match.map_name, matchID, "Finished at " + match.finished_at);
-                        case "matchmaking", "matchmaking_competitive" -> returnFilledEmbed("New Competitive Match",
-                                Color.YELLOW, players + " played a Competitive match together and " + ((hasWon) ? "**won**." : "**lost**."),
-                                match.map_name, matchID, "Finished at " + match.finished_at);
-                        default -> matchEmbed;
-                    };
-
-                    for (LeetifyMatchResponse playerMatch : matches) {
-                        LeetifyPlayerStatsResponse stats = playerMatch.stats.getFirst();
-                        matchEmbed.addField(
-                                stats.name,
-                                "Kills: " + stats.total_kills +
-                                        "\nDeaths: " + stats.total_deaths +
-                                        "\nADR: " + stats.dpr +
-                                        "\nRating: " + discordService.formatRating(stats.leetify_rating) +
-                                        "\nCT Rating: " + discordService.formatRating(stats.ct_leetify_rating) +
-                                        "\nT Rating: " + discordService.formatRating(stats.t_leetify_rating),
-                                true
-                        );
-                    }
+                    String description = players + " played a " + mode.label() + " match together and " + result
+                            + "\n```\n" + buildPlayerTable(statsList) + "```";
+                    matchEmbed = returnFilledEmbed(mode.title(), mode.color(), description, match.map_name, matchID, footer);
                 } else {
-                    matchEmbed = switch (match.data_source) {
-                        case "faceit" -> returnFilledEmbed("New Faceit Match", Color.ORANGE,
-                                match.stats.getFirst().name + " played a Faceit match and " + ((hasWon) ? "**won**." : "**lost**."),
-                                match.map_name, matchID, "Finished at " + match.finished_at);
-                        case "matchmaking_wingman" -> returnFilledEmbed("New Wingman Match", Color.GREEN,
-                                match.stats.getFirst().name + " played a Wingman match and " + ((hasWon) ? "**won**." : "**lost**."),
-                                match.map_name, matchID, "Finished at " + match.finished_at);
-                        case "matchmaking", "matchmaking_competitive" -> returnFilledEmbed("New Competitive Match", Color.YELLOW,
-                                match.stats.getFirst().name + " played a Competitive match and " + ((hasWon) ? "**won**." : "**lost**."),
-                                match.map_name, matchID, "Finished at " + match.finished_at);
-                        default -> matchEmbed;
-                    };
+                    matchEmbed = returnFilledEmbed(mode.title(), mode.color(),
+                            firstStats.name + " played a " + mode.label() + " match and " + result,
+                            match.map_name, matchID, footer);
                     matchEmbed
-                            .addField("Kills", Integer.toString(match.stats.getFirst().total_kills), true)
-                            .addField("Deaths", Integer.toString(match.stats.getFirst().total_deaths), true)
-                            .addField("ADR", Double.toString(match.stats.getFirst().dpr), true)
-                            .addField("Rating", discordService.formatRating(match.stats.getFirst().leetify_rating), true)
-                            .addField("CT Rating", discordService.formatRating(match.stats.getFirst().ct_leetify_rating), true)
-                            .addField("T Rating", discordService.formatRating(match.stats.getFirst().t_leetify_rating), true);
+                            .addField("Kills", String.valueOf(firstStats.total_kills), true)
+                            .addField("Deaths", String.valueOf(firstStats.total_deaths), true)
+                            .addField("ADR", String.valueOf(firstStats.dpr), true)
+                            .addField("Rating", discordService.formatRating(firstStats.leetify_rating), true)
+                            .addField("CT Rating", discordService.formatRating(firstStats.ct_leetify_rating), true)
+                            .addField("T Rating", discordService.formatRating(firstStats.t_leetify_rating), true);
                 }
                 Objects.requireNonNull(jda.getTextChannelById(properties.getProperty("discord.channelID"))).sendMessageEmbeds(matchEmbed.build()).queue();
             }
         } catch (InterruptedException | IOException | CarthageException ex) {
             log.error(ex.getMessage(), ex);
         }
+    }
+
+    record MatchMode(String title, Color color, String label) {
+    }
+
+    static MatchMode modeFor(String dataSource) {
+        if (dataSource == null) {
+            return null;
+        }
+        return switch (dataSource) {
+            case "faceit" -> new MatchMode("New Faceit Match", Color.ORANGE, "Faceit");
+            case "matchmaking_wingman" -> new MatchMode("New Wingman Match", Color.GREEN, "Wingman");
+            case "matchmaking", "matchmaking_competitive" -> new MatchMode("New Competitive Match", Color.YELLOW, "Competitive");
+            default -> null;
+        };
+    }
+
+    private static final DateTimeFormatter FINISHED_AT_FORMAT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'").withZone(ZoneOffset.UTC);
+
+    static String formatFinishedAt(Instant finishedAt) {
+        return finishedAt == null ? "n/a" : FINISHED_AT_FORMAT.format(finishedAt);
+    }
+
+    private static final int TABLE_NAME_WIDTH = 10;
+
+    String buildPlayerTable(List<LeetifyPlayerStatsResponse> stats) {
+        List<LeetifyPlayerStatsResponse> sorted = new ArrayList<>(stats);
+        sorted.sort(Comparator.comparing((LeetifyPlayerStatsResponse s) -> s.leetify_rating,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+
+        StringBuilder table = new StringBuilder();
+        table.append(String.format("%-" + TABLE_NAME_WIDTH + "s %-7s %-6s %s%n", "Player", "K/D", "ADR", "Rating"));
+        for (LeetifyPlayerStatsResponse s : sorted) {
+            String kd = (s.total_kills == null ? "-" : s.total_kills) + "/" + (s.total_deaths == null ? "-" : s.total_deaths);
+            String adr = s.dpr == null ? "n/a" : String.format(Locale.US, "%.1f", s.dpr);
+            table.append(String.format("%-" + TABLE_NAME_WIDTH + "s %-7s %-6s %s%n",
+                    tableName(s.name), kd, adr, discordService.formatSignedRating(s.leetify_rating)));
+        }
+        return table.toString();
+    }
+
+    private static String tableName(String name) {
+        String clean = (name == null ? "?" : name).replace('`', '\'').replaceAll("[\\r\\n]+", " ");
+        if (clean.length() > TABLE_NAME_WIDTH) {
+            return clean.substring(0, TABLE_NAME_WIDTH - 1) + "…";
+        }
+        return clean;
     }
 
     private EmbedBuilder returnFilledEmbed(String title, Color color, String description, String map_name, String matchID, String footer) {

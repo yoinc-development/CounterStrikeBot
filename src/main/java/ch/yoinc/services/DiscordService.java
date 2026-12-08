@@ -21,6 +21,13 @@ public class DiscordService {
         return String.format(Locale.US, "%.2f", rating * 100.0);
     }
 
+    public String formatSignedRating(Double rating) {
+        if (rating == null) {
+            return "n/a";
+        }
+        return String.format(Locale.US, "%+.2f", rating * 100.0);
+    }
+
     public static class YoincEmbedBuilder extends EmbedBuilder {
         public YoincEmbedBuilder() {
             super();

@@ -102,6 +102,95 @@ class LeetifyTaskTest {
         assertEquals("n/a", invokeFormatRating(null));
     }
 
+    @Test
+    void formatSignedRating_prefixesSignAndHandlesMissing() {
+        DiscordService service = new DiscordService();
+        assertEquals("+3.41", service.formatSignedRating(0.0341));
+        assertEquals("-0.35", service.formatSignedRating(-0.0035));
+        assertEquals("n/a", service.formatSignedRating(null));
+    }
+
+    // ---------------------------------------------------------------------
+    // modeFor / formatFinishedAt
+    // ---------------------------------------------------------------------
+
+    @Test
+    void modeFor_mapsKnownSourcesAndRejectsUnknown() {
+        assertEquals("New Faceit Match", LeetifyTask.modeFor("faceit").title());
+        assertEquals(Color.GREEN, LeetifyTask.modeFor("matchmaking_wingman").color());
+        assertEquals("Competitive", LeetifyTask.modeFor("matchmaking").label());
+        assertEquals("Competitive", LeetifyTask.modeFor("matchmaking_competitive").label());
+        assertEquals(null, LeetifyTask.modeFor("something_else"));
+        assertEquals(null, LeetifyTask.modeFor(null));
+    }
+
+    @Test
+    void formatFinishedAt_formatsUtcAndHandlesNull() {
+        assertEquals("2026-11-30 18:42 UTC", LeetifyTask.formatFinishedAt(Instant.parse("2026-11-30T18:42:11Z")));
+        assertEquals("n/a", LeetifyTask.formatFinishedAt(null));
+    }
+
+    // ---------------------------------------------------------------------
+    // buildPlayerTable
+    // ---------------------------------------------------------------------
+
+    @Test
+    void buildPlayerTable_sortsByRatingDescendingWithMissingLast() {
+        String table = task.buildPlayerTable(List.of(
+                playerStats("Low", 10, 20, 50.0, -0.03),
+                playerStats("NoRating", 5, 5, 40.0, null),
+                playerStats("High", 25, 10, 90.0, 0.04)));
+
+        String[] lines = table.split("\\R");
+        assertEquals(4, lines.length);
+        assertTrue(lines[1].startsWith("High"));
+        assertTrue(lines[2].startsWith("Low"));
+        assertTrue(lines[3].startsWith("NoRating"));
+        assertTrue(lines[1].contains("25/10"));
+        assertTrue(lines[1].contains("+4.00"));
+    }
+
+    @Test
+    void buildPlayerTable_alignsColumns() {
+        String table = task.buildPlayerTable(List.of(
+                playerStats("Janes", 22, 14, 87.3, 0.0341),
+                playerStats("Alex", 12, 19, 58.9, -0.034)));
+
+        String[] lines = table.split("\\R");
+        int kdColumn = lines[0].indexOf("K/D");
+        int adrColumn = lines[0].indexOf("ADR");
+        int ratingColumn = lines[0].indexOf("Rating");
+        assertEquals(kdColumn, lines[1].indexOf("22/14"));
+        assertEquals(kdColumn, lines[2].indexOf("12/19"));
+        assertEquals(adrColumn, lines[1].indexOf("87.3"));
+        assertEquals(adrColumn, lines[2].indexOf("58.9"));
+        assertEquals(ratingColumn, lines[1].indexOf("+3.41"));
+        assertEquals(ratingColumn, lines[2].indexOf("-3.40"));
+    }
+
+    @Test
+    void buildPlayerTable_truncatesLongNamesAndStripsBackticks() {
+        String table = task.buildPlayerTable(List.of(
+                playerStats("AVeryLongPlayerName", 1, 1, 10.0, 0.01),
+                playerStats("ev`il```", 1, 1, 10.0, 0.0)));
+
+        assertTrue(table.contains("AVeryLong…"));
+        assertFalse(table.contains("`"));
+    }
+
+    @Test
+    void buildPlayerTable_handlesNullStats() {
+        LeetifyPlayerStatsResponse empty = new LeetifyPlayerStatsResponse();
+        empty.name = null;
+
+        String table = task.buildPlayerTable(List.of(empty));
+
+        String row = table.split("\\R")[1];
+        assertTrue(row.startsWith("?"));
+        assertTrue(row.contains("-/-"));
+        assertTrue(row.contains("n/a"));
+    }
+
     // ---------------------------------------------------------------------
     // setNewlyPlayedMatches
     // ---------------------------------------------------------------------
@@ -233,6 +322,16 @@ class LeetifyTaskTest {
         user.userID = id;
         user.steamID = steamId;
         return user;
+    }
+
+    private static LeetifyPlayerStatsResponse playerStats(String name, Integer kills, Integer deaths, Double dpr, Double rating) {
+        LeetifyPlayerStatsResponse stats = new LeetifyPlayerStatsResponse();
+        stats.name = name;
+        stats.total_kills = kills;
+        stats.total_deaths = deaths;
+        stats.dpr = dpr;
+        stats.leetify_rating = rating;
+        return stats;
     }
 
     private static LeetifyMatchResponse match(String matchId, String playerName) {
