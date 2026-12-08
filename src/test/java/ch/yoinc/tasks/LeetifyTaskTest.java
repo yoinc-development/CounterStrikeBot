@@ -7,6 +7,10 @@ import ch.yoinc.model.leetify.LeetifyPlayerStatsResponse;
 import ch.yoinc.services.DataService;
 import ch.yoinc.services.DiscordService;
 import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.managers.channel.concrete.ThreadChannelManager;
+import net.dv8tion.jda.api.entities.channel.concrete.ThreadChannel;
 import net.dv8tion.jda.api.entities.MessageEmbed;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,6 +22,8 @@ import java.lang.reflect.Method;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Properties;
+import java.util.function.Consumer;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -25,9 +31,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -276,6 +285,104 @@ class LeetifyTaskTest {
         assertNotNull(results, "worker did not finish in time");
         assertEquals(1, results.size());
         assertEquals(List.of(aliceMatch, bobMatch), results.get("shared-match"));
+    }
+
+    // ---------------------------------------------------------------------
+    // sendMatchEmbed
+    // ---------------------------------------------------------------------
+
+    @Test
+    void sendMatchEmbed_postsIntoConfiguredThread() {
+        JDA jda = mock(JDA.class);
+        ThreadChannel thread = mock(ThreadChannel.class, RETURNS_DEEP_STUBS);
+        MessageEmbed embed = mock(MessageEmbed.class);
+        when(jda.getThreadChannelById("123")).thenReturn(thread);
+        when(thread.isArchived()).thenReturn(false);
+
+        task.sendMatchEmbed(jda, props("123"), embed);
+
+        verify(thread).sendMessageEmbeds(embed);
+        verify(jda, never()).getTextChannelById(anyString());
+    }
+
+    @Test
+    void sendMatchEmbed_unarchivesThreadBeforePosting() {
+        JDA jda = mock(JDA.class);
+        ThreadChannel thread = mock(ThreadChannel.class, RETURNS_DEEP_STUBS);
+        MessageEmbed embed = mock(MessageEmbed.class);
+        when(jda.getThreadChannelById("123")).thenReturn(thread);
+        when(thread.isArchived()).thenReturn(true);
+        ThreadChannelManager manager = mock(ThreadChannelManager.class);
+        when(thread.getManager()).thenReturn(manager);
+        when(manager.setArchived(false)).thenReturn(manager);
+        doAnswer(inv -> {
+            Consumer<Object> success = inv.getArgument(0);
+            success.accept(null);
+            return null;
+        }).when(manager).queue(any(), any());
+
+        task.sendMatchEmbed(jda, props("123"), embed);
+
+        verify(manager).setArchived(false);
+        verify(thread).sendMessageEmbeds(embed);
+    }
+
+    @Test
+    void sendMatchEmbed_doesNotPostWhenUnarchiveFails() {
+        JDA jda = mock(JDA.class);
+        ThreadChannel thread = mock(ThreadChannel.class, RETURNS_DEEP_STUBS);
+        MessageEmbed embed = mock(MessageEmbed.class);
+        when(jda.getThreadChannelById("123")).thenReturn(thread);
+        when(thread.isArchived()).thenReturn(true);
+        ThreadChannelManager manager = mock(ThreadChannelManager.class);
+        when(thread.getManager()).thenReturn(manager);
+        when(manager.setArchived(false)).thenReturn(manager);
+        doAnswer(inv -> {
+            Consumer<Throwable> failure = inv.getArgument(1);
+            failure.accept(new RuntimeException("missing permission"));
+            return null;
+        }).when(manager).queue(any(), any());
+
+        task.sendMatchEmbed(jda, props("123"), embed);
+
+        verify(thread, never()).sendMessageEmbeds(embed);
+    }
+
+    @Test
+    void sendMatchEmbed_fallsBackToHomeChannelWhenThreadNotFound() {
+        JDA jda = mock(JDA.class);
+        TextChannel channel = mock(TextChannel.class, RETURNS_DEEP_STUBS);
+        MessageEmbed embed = mock(MessageEmbed.class);
+        when(jda.getThreadChannelById("123")).thenReturn(null);
+        when(jda.getTextChannelById("999")).thenReturn(channel);
+
+        task.sendMatchEmbed(jda, props("123"), embed);
+
+        verify(channel).sendMessageEmbeds(embed);
+    }
+
+    @Test
+    void sendMatchEmbed_fallsBackToHomeChannelWhenThreadUnset() {
+        for (String value : new String[]{null, "", "0"}) {
+            JDA jda = mock(JDA.class);
+            TextChannel channel = mock(TextChannel.class, RETURNS_DEEP_STUBS);
+            MessageEmbed embed = mock(MessageEmbed.class);
+            when(jda.getTextChannelById("999")).thenReturn(channel);
+
+            task.sendMatchEmbed(jda, props(value), embed);
+
+            verify(channel).sendMessageEmbeds(embed);
+            verify(jda, never()).getThreadChannelById(anyString());
+        }
+    }
+
+    private static Properties props(String threadID) {
+        Properties properties = new Properties();
+        properties.setProperty("discord.channelID", "999");
+        if (threadID != null) {
+            properties.setProperty("discord.leetifyThreadID", threadID);
+        }
+        return properties;
     }
 
     // ---------------------------------------------------------------------

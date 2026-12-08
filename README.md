@@ -20,7 +20,7 @@ If `discord.guildID` and `discord.channelID` are configured, command results tri
 
 ### Leetify match notifications
 
-Every hour, on the hour, the bot fetches the [Leetify](https://leetify.com) match history for every user Carthage knows a Steam account for, and posts an embed into the `discord.channelID` channel for every match that hasn't been seen before (tracked per-user via Carthage). If multiple tracked users played the same match together, a single embed lists all of them instead of sending one message per player.
+Every hour, on the hour, the bot fetches the [Leetify](https://leetify.com) match history for every user Carthage knows a Steam account for, and posts an embed into the thread configured via `discord.leetifyThreadID` (falling back to the `discord.channelID` channel if no thread is configured or found) for every match that hasn't been seen before (tracked per-user via Carthage). If multiple tracked users played the same match together, a single embed lists all of them instead of sending one message per player.
 
 ## Configuration
 
@@ -29,7 +29,8 @@ All of these properties are defined in a `config.properties` file (see "Run the 
 These properties are relevant to connect to Discord and to control where results get posted:
 - `discord.apiToken` - visit the official [Discord Developers Portal](https://discord.com/developers/applications) to receive your individual bot token
 - `discord.guildID` - the ID of the guild whose commands should be redirected to a home channel
-- `discord.channelID` - the ID of that guild's home channel; this is also the channel Leetify match notifications are posted to
+- `discord.channelID` - the ID of that guild's home channel; this is also the fallback channel for Leetify match notifications
+- `discord.leetifyThreadID` - the ID of an existing thread Leetify match notifications are posted to; the bot needs the *Send Messages in Threads* permission, and *Manage Threads* to unarchive it when Discord auto-archives it
 
 These properties are relevant for the Counter Strike stats feature:
 - `steam.api` - Steam Web API key, used to fetch player stats from the Steam Web API
