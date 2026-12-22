@@ -23,12 +23,24 @@ import java.util.Properties;
  */
 public class CarthageConnection {
 
+    public static final String BOT_SECRET_HEADER = "X-Bot-Secret";
+    public static final String BOT_SECRET_PROPERTY = "carthage.botSecret";
+
     private final Properties properties;
+    private final String botSecret;
     private final HttpClient client;
     private final Gson gson = new Gson();
 
+    /**
+     * @throws IllegalArgumentException if the bot secret is missing or blank
+     */
     public CarthageConnection(Properties properties) {
+        String secret = properties.getProperty(BOT_SECRET_PROPERTY);
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalArgumentException(BOT_SECRET_PROPERTY + " is not configured");
+        }
         this.properties = properties;
+        this.botSecret = secret.strip();
         this.client = HttpClient.newHttpClient();
     }
 
@@ -60,6 +72,7 @@ public class CarthageConnection {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(properties.getProperty("carthage.url") + path))
                 .header("Content-Type", "application/json")
+                .header(BOT_SECRET_HEADER, botSecret)
                 .POST(HttpRequest.BodyPublishers.ofString(gson.toJson(body)))
                 .build();
 
@@ -70,6 +83,7 @@ public class CarthageConnection {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(properties.getProperty("carthage.url") + path))
                 .header("Content-Type", "application/json")
+                .header(BOT_SECRET_HEADER, botSecret)
                 .PUT(HttpRequest.BodyPublishers.ofString(gson.toJson(body)))
                 .build();
 

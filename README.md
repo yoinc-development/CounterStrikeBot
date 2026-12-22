@@ -35,6 +35,7 @@ These properties are relevant to connect to Discord and to control where results
 These properties are relevant for the Counter Strike stats feature:
 - `steam.api` - Steam Web API key, used to fetch player stats from the Steam Web API
 - `carthage.url` - See "What is Carthage" below.
+- `carthage.botSecret` - `X-Bot-Secret` header - see above
 
 This property is relevant for the Leetify match notifications feature:
 - `leetify.apiToken` - Leetify API key, used to fetch player profiles and match history from the Leetify API
