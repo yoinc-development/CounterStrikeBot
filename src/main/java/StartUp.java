@@ -45,7 +45,7 @@ public class StartUp {
                     .queue();
 
             jda.awaitReady();
-        } catch (InterruptedException | IOException ex) {
+        } catch (InterruptedException | IOException | IllegalArgumentException ex) {
             log.error(ex.getMessage(), ex);
         }
     }
